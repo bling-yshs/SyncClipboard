@@ -116,11 +116,14 @@ public class UploadService : ClipboardHander
         base.Load();
     }
 
+    /// <summary>启动上传监听并在同步菜单中注册强制上传操作。</summary>
     protected override void StartService()
     {
         _remoteClipboardServerFactory.CurrentServerChanged += OnCurrentServerChanged;
         DownloadService = _serviceProvider.GetRequiredService<DownloadService>();
         base.StartService();
+        _serviceProvider.GetRequiredService<IContextMenu>().AddMenuItem(
+            new MenuItem(I18n.Strings.ForceUploadClipboard, ForceUploadClipboard), ContextMenuGroupName);
     }
 
     protected override void StopSerivce()
@@ -324,7 +327,56 @@ public class UploadService : ClipboardHander
         return result;
     }
 
-    private async Task<UploadResult> UploadClipboard(Profile currentProfile, CancellationToken token)
+    /// <summary>读取当前剪贴板，跳过内容过滤和远端去重，直接执行一次上传。</summary>
+    private async void ForceUploadClipboard()
+    {
+        if (!_remoteClipboardServerFactory.HasActiveServer)
+        {
+            _notificationManager.ShowText("SyncClipboard", I18n.Strings.SyncAccountNotSelected);
+            return;
+        }
+
+        var token = StopPreviousAndGetNewToken();
+        try
+        {
+            var meta = await _clipboardFactory.GetMetaInfomation(token);
+            var profile = await _clipboardFactory.CreateProfileFromMeta(meta, false, token);
+            token.ThrowIfCancellationRequested();
+            if (profile is GroupProfile { ContainsRootDirectory: true })
+            {
+                ShowManualUploadResult(await SkipUpload(I18n.Strings.RootDirectoryNotSupported));
+                return;
+            }
+            if (profile.Type == ProfileType.Unknown)
+            {
+                ShowManualUploadResult(await SkipUpload("Skipped: Clipboard content type is not supported."));
+                return;
+            }
+            if (_downServiceChangingLocal || await IsObsoleteProfile(profile, token))
+            {
+                ShowManualUploadResult(await SkipUpload("Skipped: Clipboard content is changing."));
+                return;
+            }
+
+            var result = await UploadClipboard(profile, token, force: true);
+            ShowManualUploadResult(result, profile.ShortDisplayText);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            ShowManualUploadFailure(ex);
+        }
+    }
+
+    /// <summary>串行上传剪贴板并在成功后更新同步缓存。</summary>
+    /// <param name="currentProfile">待上传的剪贴板内容。</param>
+    /// <param name="token">上传取消令牌。</param>
+    /// <param name="force">是否跳过远端内容比对。</param>
+    /// <returns>上传结果。</returns>
+    private async Task<UploadResult> UploadClipboard(Profile currentProfile, CancellationToken token, bool force = false)
     {
         PushStarted?.Invoke();
         using var eventGuard = new ScopeGuard(() => PushStopped?.Invoke());
@@ -335,7 +387,7 @@ public class UploadService : ClipboardHander
         await SyncService.remoteProfilemutex.WaitAsync(token);
         using var mutexGuard = new ScopeGuard(() => SyncService.remoteProfilemutex.Release());
 
-        var result = await UploadLoop(currentProfile, token);
+        var result = await UploadLoop(currentProfile, token, force);
         if (result.Success)
         {
             DownloadService.SetRemoteCache(currentProfile);
@@ -344,7 +396,12 @@ public class UploadService : ClipboardHander
         return result;
     }
 
-    private async Task<UploadResult> UploadLoop(Profile profile, CancellationToken cancelToken)
+    /// <summary>按同步配置重试上传并报告传输进度。</summary>
+    /// <param name="profile">待上传的剪贴板内容。</param>
+    /// <param name="cancelToken">上传取消令牌。</param>
+    /// <param name="force">是否直接写入远端。</param>
+    /// <returns>上传结果及失败原因。</returns>
+    private async Task<UploadResult> UploadLoop(Profile profile, CancellationToken cancelToken, bool force)
     {
         string errMessage = "";
         string? stackTrace = null;
@@ -355,9 +412,9 @@ public class UploadService : ClipboardHander
             {
                 cancelToken.ThrowIfCancellationRequested();
                 var remoteServer = _remoteClipboardServerFactory.Current;
-                var remoteProfile = await remoteServer.GetProfileAsync(cancelToken) ?? new UnknownProfile();
+                var remoteProfile = force ? null : await remoteServer.GetProfileAsync(cancelToken) ?? new UnknownProfile();
 
-                if (!await Profile.Same(remoteProfile, profile, cancelToken))
+                if (force || !await Profile.Same(remoteProfile, profile, cancelToken))
                 {
                     await _logger.WriteAsync(LOG_TAG, "Start: " + profile.DisplayText);
                     if (profile.HasTransferData)

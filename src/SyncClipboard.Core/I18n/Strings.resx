@@ -585,6 +585,9 @@ Shift + left click: Select a continuous range</value>
   <data name="OpenMainUI" xml:space="preserve">
     <value>Open Main UI</value>
   </data>
+  <data name="ForceUploadClipboard" xml:space="preserve">
+    <value>Force Upload Current Clipboard</value>
+  </data>
   <data name="UploadOnce" xml:space="preserve">
     <value>Upload Once Immediately</value>
   </data>

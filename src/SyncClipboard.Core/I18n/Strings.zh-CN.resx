@@ -585,6 +585,9 @@ Shift + 左键：选中连续范围</value>
   <data name="OpenMainUI" xml:space="preserve">
     <value>打开主界面</value>
   </data>
+  <data name="ForceUploadClipboard" xml:space="preserve">
+    <value>强制上传当前剪贴板</value>
+  </data>
   <data name="UploadOnce" xml:space="preserve">
     <value>上传本地到远程</value>
   </data>
