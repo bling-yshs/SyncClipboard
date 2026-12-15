@@ -45,7 +45,10 @@ jobs:
         run: |
           test -f "$OUTPUT_DIR/SyncClipboard.exe"
           bash build/SetUpdateSource.sh -m manual -s github -o "$OUTPUT_DIR" -n "$PACKAGE_NAME"
-          7z a -tzip -mx=9 "$PACKAGE_NAME" "$OUTPUT_DIR/*"
+          package="$PWD/$PACKAGE_NAME"
+          cd "$OUTPUT_DIR"
+          7z a -tzip -mx=9 "$package" .
+          7z l -slt "$package" | tr -d '\r' | grep -Fx 'Path = SyncClipboard.exe'
 
       - name: 上传构建产物 (Upload Build Artifacts)
         uses: actions/upload-artifact@v7
