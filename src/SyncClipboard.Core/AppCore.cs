@@ -317,12 +317,14 @@ namespace SyncClipboard.Core
             hotkeyManager.RegisterCommands(CommandCollection);
         }
 
+        /// <summary>初始化托盘图标，单击打开主界面，双击打开剪贴板历史记录。</summary>
+        /// <param name="historyViewModel">用于显示剪贴板历史记录的视图模型。</param>
         private void InitTrayIcon(HistoryViewModel historyViewModel)
         {
             var trayIcon = Services.GetRequiredService<ITrayIcon>();
             var mainWindow = Services.GetRequiredService<IMainWindow>();
-            trayIcon.LeftClicked += historyViewModel.ShowWithAutoPosition;
-            trayIcon.DoubleClicked += mainWindow.Show;
+            trayIcon.LeftClicked += mainWindow.Show;
+            trayIcon.DoubleClicked += historyViewModel.ShowWithAutoPosition;
             trayIcon.Create();
         }
 
